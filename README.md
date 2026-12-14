@@ -1,75 +1,179 @@
-# Go beyond your stack  
+# Learning path service
 
-**Build learning paths in an unfamiliar stack**
+A REST API (plus a tiny HTML control panel) that tracks a user's skills,
+compares them against a goal, and builds an ordered learning path to close
+the gap — with an optional LLM-personalised plan that always has a working,
+deterministic fallback.
 
-This repo contains the info to get you started with this challenge and submit your solution.
+**Stack: Go** (standard library only — `net/http`, `encoding/json`,
+`log/slog`; no web framework). Go 1.22+ is required for the router (pattern
+matching with path parameters in `net/http.ServeMux`); this repo is
+developed and tested on Go 1.27.
 
-Questions go to the [#hackathon-2026](https://proxify.slack.com/archives/C0CM2646JDD) channel in the network Slack.
+## How it works
 
-## Your distance and stacks
+- **Skill graph** (`skills.json`): skills with a `parent_id`, which is the
+  prerequisite that must be learned first. Loaded once at startup and
+  validated to be free of prerequisite cycles.
+- **Profile** (`internal/profile`): a user's current skills (name, level
+  1-5, years) and goal (a name plus the target skills it requires),
+  persisted to `data/profiles.json`.
+- **Gap** (`internal/httpapi/gap.go`): required = each target skill plus
+  every transitive prerequisite; missing = required minus what the profile
+  already has.
+- **Path** (`internal/path`): the missing skills ordered by a layered
+  topological sort — a skill unlocks once its prerequisite is already
+  known or already scheduled earlier.
+- **Progress**: marking a step done records its skills on the profile,
+  which shrinks the gap and reshuffles the path. Every endpoint that can
+  change the gap (goal update, skill add/remove, step completion) reports
+  what changed: added, removed, and reordered steps.
+- **Agent** (`internal/agent`): turns the path into a personalised plan by
+  calling an LLM messages API, with a 10s per-attempt timeout and one
+  retry with backoff. Any failure — no key, timeout, bad HTTP status,
+  unparseable reply — produces a deterministic fallback plan built
+  straight from the graph, tagged `"source": "fallback"` with a specific
+  `"reason"`. **The service is fully functional with no `LLM_API_KEY` set
+  at all** — every feature works in fallback-only mode.
 
-Your distance (close, medium, or far) and available stacks are on your dashboard in the Proxify Hackathons app. Pick one stack for your solution and start building with it.
+## Running it
 
-## In this repo
+### Windows
 
-- **`README.md`**: the one you and your agents are reading now.
-- **`skills.json`:** the skill graph, a simplified version of Proxify's skill taxonomy.
-- **`.worklog/README.md`:** the work log template.
-- **`STACK_TIERS.md`:** the stack tiers table, showing the stacks in each distance for every home stack.
+```powershell
+go run .\cmd\server
+```
 
-Clone this repo, then copy these files into your own new repository and build there. You can't push to this one. Your first commit in your own repository comes after kick-off.
+### Linux / macOS
 
-## What you need
+```bash
+go run ./cmd/server
+```
 
-You need git and a coding agent signed in with your own account.
+The server listens on `:8080` by default and serves a small HTML page at
+`http://localhost:8080/`. Environment variables (all optional):
 
-**Never keep a secret.** No keys, tokens or `.env` values in your repo, your logs or the data your service stores.
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADDR` | `:8080` | listen address |
+| `SKILLS_FILE` | `skills.json` | path to the skill graph |
+| `DATA_FILE` | `data/profiles.json` | where profiles are persisted |
+| `LLM_API_KEY` | *(unset)* | enables the LLM call; **leave unset to run in fallback-only mode** |
+| `LLM_BASE_URL` | `https://api.anthropic.com/v1/messages` | LLM endpoint |
+| `LLM_MODEL` | `claude-haiku-4-5-20251001` | model name sent to the LLM |
 
-## The five core capabilities of your solution
+`LLM_API_KEY` is read only from the environment. It is never logged,
+never echoed in a response, and never written to any file under `data/` —
+see `internal/httpapi/server_test.go` (`TestAPIKeyNeverLeaks`) for the test
+that proves it.
 
-All five core capabilities must be shown working on screen in your demo.
+### Demo script
 
-| Capability | It must |
+```bash
+bash scripts/demo.sh
+```
+
+Builds the server, starts it on its own port and data file, and exercises
+all five features in order with curl, printing each request and response.
+
+## Curl examples
+
+Full real output for each of these (plus a captured LLM failure and its
+fallback) is in [`docs/evidence.md`](docs/evidence.md). Short version:
+
+**1. Skill profile** — create/update a user:
+
+```bash
+curl -s -X POST localhost:8080/api/profiles \
+  -H "content-type: application/json" \
+  -d '{"id":"demo","skills":[{"name":"JavaScript","level":3,"years":2}],"goal":{"name":"Backend developer","target_skills":["Node.js","PostgreSQL"]}}'
+
+curl -s localhost:8080/api/profiles/demo
+```
+
+**2. Gap analysis** — required/have/missing, and add/remove a skill:
+
+```bash
+curl -s localhost:8080/api/profiles/demo/gap
+
+curl -s -X POST localhost:8080/api/profiles/demo/skills \
+  -H "content-type: application/json" -d '{"name":"SQL","level":2,"years":1}'
+
+curl -s -X DELETE localhost:8080/api/profiles/demo/skills/SQL
+```
+
+**3. Learning path** — missing skills ordered into steps:
+
+```bash
+curl -s localhost:8080/api/profiles/demo/path
+```
+
+**4. Progress** — status, complete a step, see what changed:
+
+```bash
+curl -s localhost:8080/api/profiles/demo/progress
+
+curl -s -X POST localhost:8080/api/profiles/demo/progress \
+  -H "content-type: application/json" -d '{"step_index":0}'
+
+curl -s -X PUT localhost:8080/api/profiles/demo/goal \
+  -H "content-type: application/json" \
+  -d '{"name":"Fullstack developer","target_skills":["Node.js","PostgreSQL","Next.js"]}'
+```
+
+**5. Agent feature** — personalised plan (LLM if configured, fallback
+otherwise):
+
+```bash
+curl -s -X POST localhost:8080/api/profiles/demo/plan
+```
+
+## Other endpoints
+
+| Method & path | Purpose |
 |---|---|
-| Skill profile | Store skills, levels, experience and goal (a role, a project or a new stack) of users. |
-| Gap analysis | List the skills missing for the goal, starting from the skill graph. Additional skills can be added or removed. |
-| Learning path | Show the path to achieve the missing skills. |
-| Progress check | Tell when a step is done, what comes next, and what happens if the path changes. |
-| Agent feature | Show how the use of LLM/agent changes the experience. |
+| `GET /api/skills` | list the whole skill graph |
+| `GET /` | tiny HTML control panel over the API above |
 
-Judges score every entry the same way. Your video must show the five core capabilities working. Then we score how idiomatic your code is in the stack you built in, and how well your agent feature works, including when an LLM call fails.
+## Testing
 
-## Extensions
+```bash
+go test ./...
+go vet ./...
+```
 
-Done with the five core capabilities? Go further with features of your own, and show each one in your video. Extensions don't add points, but if two shortlisted entries are tied, the one with more extensions wins.
+Table-driven tests cover the skill graph (ancestors, required-set union,
+cycle detection on both synthetic and the real `skills.json`), the path
+builder and diff logic, profile storage, gap computation, and the agent's
+LLM/fallback behaviour (success, retry-then-success, HTTP error, timeout,
+malformed JSON, empty response, no API key) using `httptest` fake servers —
+no real LLM call is ever made in tests. A dedicated test proves
+`LLM_API_KEY` never appears in logs, responses, or any file under `data/`.
 
-## Interface and running it
+## Results
 
-- Any interface works: API, command line or UI.
-- Your README explains how to run it locally.
+Latest run (`go test ./... -v` and `go vet ./...`):
 
-## Submission checklist
+- **24 test functions, 57 total cases (including table-driven subtests),
+  0 failures, 5 packages all passing.**
+- `go vet ./...` — clean, no issues.
+- `gofmt -l .` — clean, no formatting diffs.
 
-| Item | What we need |
-|---|---|
-| Repository | A link to your code in your own public repository. |
-| README | Names the stack you built in and explains how to run the service locally. |
-| Stack | The stack you built in, entered in the submission form. |
-| Demo video | Up to 3 minutes, screen recording only. All five core capabilities running on screen. Host it anywhere (YouTube, Vimeo, Loom) and send the link. |
-| Decision log | Your main decisions and why you made them. Use the template, keep it under 200 lines, and be kind to the humans that will read it. |
-| Agent files | Your agent configuration as it lives in your repo (for example AGENTS.md, hooks, plugins, a `.claude` folder), plus any session logs your tool keeps. There's no set format. Remove paths, emails and account IDs from your logs before you submit. |
-| Git history | Keep it as it is: don't squash, rebase or force-push. |
+Scenarios specifically checked:
+- Gap analysis with transitive prerequisites (multi-hop chains, union of
+  two goal skills, already-known prerequisites shrinking the gap, unknown
+  skill names handled without crashing).
+- Prerequisite-cycle detection, both on a synthetic cyclic fixture loaded
+  through `Load()` and confirming the real `skills.json` is acyclic.
+- Path recompute and change reporting after a goal change and after a
+  skill add/remove, asserting the specific added/removed/reordered steps.
+- Agent failure modes: LLM timeout, HTTP 500, malformed JSON, empty steps,
+  and no API key — each asserted to return `"source": "fallback"` with the
+  matching `"reason"` (`timeout`, `http_error`, `invalid_response`,
+  `no_api_key`), plus a retry-then-success case proving the one-retry path
+  also works.
+- API key never appears in logs, HTTP responses, or the on-disk data
+  directory, including on the exact request path that uses it.
 
-If your tool keeps no session logs, you can still submit your solution. The downside is that your agentic engineering practice will not be reviewed.
-
-## Where to submit
-
-Submit using the challenge page in the Proxify Hackathons app, **before Wed 9 Dec, 09:00 CET**. Results come on Mon 14 Dec, 12:00 CET.
-
-## Rules reminder
-
-- Solo.
-- No client code or client data in your repo, your video or your examples.
-- Your first commit comes after kick-off. Public templates, generators, libraries, plugins, and skills are fine; your own earlier code isn't, unless it's a public plugin or skill you wrote that other people already use.
-- Build in one of the stacks that was assigned based on your distance tier. Solutions built in a different stack are discarded.
-- Deadline: Wed 9 Dec, 09:00 CET.
+See [`docs/limits.md`](docs/limits.md) for known limits and
+[`docs/evidence.md`](docs/evidence.md) for full real responses per feature.
