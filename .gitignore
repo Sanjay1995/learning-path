@@ -1,0 +1,4 @@
+data/
+.env
+*.exe
+.claude/settings.local.json
