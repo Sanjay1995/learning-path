@@ -42,6 +42,23 @@
       <button onclick="saveProfile()">Save profile</button>
       <button onclick="loadProfile()">Load profile</button>
     </fieldset>
+    <fieldset>
+      <legend>Add / remove a single skill</legend>
+      <label for="oneSkillName">Skill name</label>
+      <input id="oneSkillName" value="SQL">
+      <div class="row">
+        <div>
+          <label for="oneSkillLevel">Level (1-5)</label>
+          <input id="oneSkillLevel" type="number" min="1" max="5" value="2">
+        </div>
+        <div>
+          <label for="oneSkillYears">Years</label>
+          <input id="oneSkillYears" type="number" min="0" step="0.5" value="1">
+        </div>
+      </div>
+      <button onclick="addSkill()">Add / update skill</button>
+      <button onclick="removeSkill()">Remove skill</button>
+    </fieldset>
   </div>
   <div>
     <fieldset>
@@ -50,6 +67,12 @@
       <button onclick="call('path')">Learning path</button>
       <button onclick="call('progress')">Progress</button>
       <button onclick="call('plan', 'POST')">Agent plan</button>
+    </fieldset>
+    <fieldset>
+      <legend>Mark a step done</legend>
+      <label for="stepIndex">Step index (0-based)</label>
+      <input id="stepIndex" type="number" min="0" value="0">
+      <button onclick="completeStep()">Complete step</button>
     </fieldset>
   </div>
 </div>
@@ -92,6 +115,28 @@ async function loadProfile() {
 
 async function call(path, method) {
   const res = await fetch('/api/profiles/' + userId() + '/' + path, { method: method || 'GET' });
+  show(await res.json());
+}
+
+async function addSkill() {
+  const body = {
+    name: document.getElementById('oneSkillName').value,
+    level: Number(document.getElementById('oneSkillLevel').value),
+    years: Number(document.getElementById('oneSkillYears').value)
+  };
+  const res = await fetch('/api/profiles/' + userId() + '/skills', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  show(await res.json());
+}
+
+async function removeSkill() {
+  const name = encodeURIComponent(document.getElementById('oneSkillName').value);
+  const res = await fetch('/api/profiles/' + userId() + '/skills/' + name, { method: 'DELETE' });
+  show(await res.json());
+}
+
+async function completeStep() {
+  const body = { step_index: Number(document.getElementById('stepIndex').value) };
+  const res = await fetch('/api/profiles/' + userId() + '/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   show(await res.json());
 }
 </script>
