@@ -139,14 +139,14 @@ The first command should list the commits for that decision. The second should s
 - **Commits:** `0b957c4`
 - **Looking back:** same choice.
 
-### D9. Evidence and limits docs, in addition to the demo video
+### D9. Evidence and limits docs as the way to verify all five features without running the code
 
 - **When:** day 1
 - **Area:** documentation
-- **Context:** a reviewer watching a demo video can't easily double-check a claim after the fact, and there wasn't yet anywhere honest for the service's real limitations to live.
-- **Options considered:** rely on the video and README alone; also write `docs/evidence.md` with the exact curl command and exact captured response for every feature (including a deliberately failed LLM call), and `docs/limits.md` listing known limitations plainly.
-- **Choice:** both extra docs, alongside the video.
-- **Why:** having the exact command and exact response in the repo lets someone verify a claim without re-running anything themselves, and writing the limits down plainly is more credible than leaving them unsaid.
+- **Context:** I am not submitting a demo video, so there needed to be another way for a reviewer to check that all five features actually work and to see the service's real limitations, without having to clone the repo and run it themselves.
+- **Options considered:** rely on the README's curl examples alone and trust the reader to run them; also write `docs/evidence.md` with the exact curl command and exact captured response for every feature (including a deliberately failed LLM call), and `docs/limits.md` listing known limitations plainly.
+- **Choice:** both extra docs.
+- **Why:** having the exact command and exact response already captured in the repo lets a reviewer verify every feature worked without running anything themselves, and writing the limits down plainly is more credible than leaving them unsaid.
 - **Agent's role:** I asked the agent to run each feature against a live server (and a fake failing LLM server for the failure case), paste the real output into `evidence.md`, and draft the limits list. I reviewed both documents against what I had actually seen running before accepting them.
 - **Commits:** `7794648`
 - **Looking back:** same choice.
