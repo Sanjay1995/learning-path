@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Learning Path</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+  h1 { margin-bottom: 0.2rem; }
+  .muted { color: #666; }
+  fieldset { margin: 1rem 0; border-radius: 8px; }
+  label { display: block; margin: 0.4rem 0 0.1rem; font-size: 0.9rem; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 0.4rem; font-family: inherit; }
+  button { margin-top: 0.6rem; padding: 0.5rem 1rem; cursor: pointer; }
+  pre { background: #f4f4f4; padding: 0.8rem; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+  .row { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .row > div { flex: 1; min-width: 220px; }
+  .badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 10px; font-size: 0.8rem; }
+  .badge.llm { background: #d7f4d7; }
+  .badge.fallback { background: #fde4c0; }
+</style>
+</head>
+<body>
+<h1>Learning Path</h1>
+<p class="muted">A tiny control panel over the REST API. Use curl for everything this page can't show; see the README.</p>
+
+<fieldset>
+  <legend>User id</legend>
+  <label for="userId">Profile id</label>
+  <input id="userId" value="demo">
+</fieldset>
+
+<div class="row">
+  <div>
+    <fieldset>
+      <legend>Profile</legend>
+      <label for="skillsJson">Skills (JSON array)</label>
+      <textarea id="skillsJson" rows="4">[{"name":"JavaScript","level":3,"years":2}]</textarea>
+      <label for="goalName">Goal name</label>
+      <input id="goalName" value="Backend developer">
+      <label for="goalTargets">Target skills (comma separated)</label>
+      <input id="goalTargets" value="Node.js,PostgreSQL">
+      <button onclick="saveProfile()">Save profile</button>
+      <button onclick="loadProfile()">Load profile</button>
+    </fieldset>
+  </div>
+  <div>
+    <fieldset>
+      <legend>Gap, path, progress, plan</legend>
+      <button onclick="call('gap')">Gap analysis</button>
+      <button onclick="call('path')">Learning path</button>
+      <button onclick="call('progress')">Progress</button>
+      <button onclick="call('plan', 'POST')">Agent plan</button>
+    </fieldset>
+  </div>
+</div>
+
+<h3>Result <span id="sourceBadge"></span></h3>
+<pre id="output">(nothing yet)</pre>
+
+<script>
+function userId() { return encodeURIComponent(document.getElementById('userId').value.trim()); }
+
+function show(obj) {
+  document.getElementById('output').textContent = JSON.stringify(obj, null, 2);
+  const badge = document.getElementById('sourceBadge');
+  badge.textContent = '';
+  badge.className = 'badge';
+  if (obj && obj.source) {
+    badge.textContent = obj.source;
+    badge.className = 'badge ' + obj.source;
+  }
+}
+
+async function saveProfile() {
+  let skills;
+  try { skills = JSON.parse(document.getElementById('skillsJson').value); }
+  catch (e) { show({ error: 'skills is not valid JSON: ' + e.message }); return; }
+  const targets = document.getElementById('goalTargets').value.split(',').map(s => s.trim()).filter(Boolean);
+  const body = {
+    id: document.getElementById('userId').value.trim(),
+    skills: skills,
+    goal: { name: document.getElementById('goalName').value, target_skills: targets }
+  };
+  const res = await fetch('/api/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  show(await res.json());
+}
+
+async function loadProfile() {
+  const res = await fetch('/api/profiles/' + userId());
+  show(await res.json());
+}
+
+async function call(path, method) {
+  const res = await fetch('/api/profiles/' + userId() + '/' + path, { method: method || 'GET' });
+  show(await res.json());
+}
+</script>
+</body>
+</html>
