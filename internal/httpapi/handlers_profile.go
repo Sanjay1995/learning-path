@@ -62,7 +62,7 @@ func (s *Server) handleProfileUpsert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, toProfileDTO(p))
+	s.respondWithRecompute(w, http.StatusOK, p)
 }
 
 func (s *Server) handleProfileGet(w http.ResponseWriter, r *http.Request) {

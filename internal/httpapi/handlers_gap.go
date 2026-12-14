@@ -5,18 +5,42 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/sanjay1995/learning-path/internal/path"
 	"github.com/sanjay1995/learning-path/internal/profile"
 )
 
-type profileWithGapDTO struct {
-	Profile profileDTO `json:"profile"`
-	Gap     gapResult  `json:"gap"`
+type recomputeResponse struct {
+	Profile profileDTO  `json:"profile"`
+	Gap     gapResult   `json:"gap"`
+	Path    []path.Step `json:"path"`
+	Changes path.Diff   `json:"changes"`
 }
 
-func (s *Server) respondWithGap(w http.ResponseWriter, status int, p profile.Profile) {
-	writeJSON(w, status, profileWithGapDTO{
+// respondWithRecompute recomputes the gap and learning path for p,
+// compares the new path against the profile's previously stored path
+// baseline, persists the new baseline, and writes everything (including
+// what changed) as the response. Every handler that can change the gap
+// (goal updates, skill add/remove, step completion) uses this so callers
+// always see what moved.
+func (s *Server) respondWithRecompute(w http.ResponseWriter, status int, p profile.Profile) {
+	gap := computeGap(s.graph, p)
+	newPath := path.BuildPath(s.graph, missingMap(s.graph, gap))
+	oldPath := fromProfilePathSteps(p.LastPath)
+	changes := path.DiffPaths(oldPath, newPath)
+
+	if err := s.store.SetLastPath(p.ID, toProfilePathSteps(newPath)); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to persist path baseline")
+		return
+	}
+
+	if newPath == nil {
+		newPath = []path.Step{}
+	}
+	writeJSON(w, status, recomputeResponse{
 		Profile: toProfileDTO(p),
-		Gap:     computeGap(s.graph, p),
+		Gap:     gap,
+		Path:    newPath,
+		Changes: changes,
 	})
 }
 
@@ -48,7 +72,7 @@ func (s *Server) handleSkillAdd(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.respondWithGap(w, http.StatusOK, p)
+	s.respondWithRecompute(w, http.StatusOK, p)
 }
 
 func (s *Server) handleSkillRemove(w http.ResponseWriter, r *http.Request) {
@@ -63,7 +87,7 @@ func (s *Server) handleSkillRemove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.respondWithGap(w, http.StatusOK, p)
+	s.respondWithRecompute(w, http.StatusOK, p)
 }
 
 func (s *Server) handleGoalSet(w http.ResponseWriter, r *http.Request) {
@@ -78,5 +102,5 @@ func (s *Server) handleGoalSet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.respondWithGap(w, http.StatusOK, p)
+	s.respondWithRecompute(w, http.StatusOK, p)
 }
