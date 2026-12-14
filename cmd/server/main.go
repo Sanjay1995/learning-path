@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/sanjay1995/learning-path/internal/agent"
 	"github.com/sanjay1995/learning-path/internal/graph"
 	"github.com/sanjay1995/learning-path/internal/httpapi"
 	"github.com/sanjay1995/learning-path/internal/profile"
@@ -28,10 +29,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv := httpapi.New(g, store, logger)
+	agentCfg := agent.ConfigFromEnv()
+	srv := httpapi.New(g, store, agentCfg, logger)
 
 	addr := envOr("ADDR", ":8080")
-	logger.Info("learning path service listening", "addr", addr)
+	mode := "fallback only (no LLM_API_KEY set)"
+	if agentCfg.APIKey != "" {
+		mode = "LLM enabled with fallback on failure"
+	}
+	logger.Info("learning path service listening", "addr", addr, "agent_mode", mode)
 	if err := http.ListenAndServe(addr, srv.Routes()); err != nil {
 		logger.Error("server stopped", "error", err)
 		os.Exit(1)
