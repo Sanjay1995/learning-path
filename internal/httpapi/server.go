@@ -41,6 +41,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/profiles/{id}/skills", s.handleSkillAdd)
 	mux.HandleFunc("DELETE /api/profiles/{id}/skills/{name}", s.handleSkillRemove)
 	mux.HandleFunc("GET /api/profiles/{id}/gap", s.handleGap)
+	mux.HandleFunc("GET /api/profiles/{id}/path", s.handlePath)
 
 	return withLogging(s.logger, mux)
 }
