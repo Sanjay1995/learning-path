@@ -2,6 +2,8 @@ package graph
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -173,5 +175,39 @@ func TestResolveCaseInsensitive(t *testing.T) {
 	}
 	if _, ok := g.Resolve("nope"); ok {
 		t.Fatalf("Resolve(nope) should not match")
+	}
+}
+
+// TestLoadDetectsCycleInFile exercises Load end to end (file read + parse +
+// cycle check) with a skills.json-shaped file that contains a prerequisite
+// cycle, the same failure mode the real skills.json must never have.
+func TestLoadDetectsCycleInFile(t *testing.T) {
+	dir := t.TempDir()
+	cyclePath := filepath.Join(dir, "skills.json")
+	const cyclicJSON = `[
+		{"id": 1, "name": "A", "parent_id": 2},
+		{"id": 2, "name": "B", "parent_id": 3},
+		{"id": 3, "name": "C", "parent_id": 1}
+	]`
+	if err := os.WriteFile(cyclePath, []byte(cyclicJSON), 0o644); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	_, err := Load(cyclePath)
+	if err == nil {
+		t.Fatalf("Load() with a cyclic skill graph should fail")
+	}
+	var ce *CycleError
+	if !errors.As(err, &ce) {
+		t.Fatalf("Load() error = %v, want a *CycleError", err)
+	}
+}
+
+func TestLoadRealSkillsFileIsAcyclic(t *testing.T) {
+	// The repository's actual skill graph must never contain a cycle;
+	// this is what the running service loads on startup.
+	repoRoot := filepath.Join("..", "..")
+	if _, err := Load(filepath.Join(repoRoot, "skills.json")); err != nil {
+		t.Fatalf("Load(skills.json) failed: %v", err)
 	}
 }
